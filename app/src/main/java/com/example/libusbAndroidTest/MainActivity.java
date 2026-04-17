@@ -1,17 +1,11 @@
 package com.example.libusbAndroidTest;
 
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
-
-import android.Manifest;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
@@ -21,11 +15,14 @@ import android.hardware.usb.UsbManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import com.example.libusbAndroidTest.databinding.ActivityMainBinding;
 
@@ -41,20 +38,26 @@ public class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private UsbManager usbManager;
 
-    private TextView tv;
+    private TextView tvDeviceName;
     private EditText volInput;
 
     private CheckBox autoApply;
     private CheckBox quitAfterApply;
 
-    private Button recordPermissionButton;
-
     private int deviceDescriptor = -1;
     private static String deviceName;
+
+    // in Hex 0x5AC is apple vendor id
+    private static final String APPLE_VENDOR_ID = "1452";
+
+    // in Hex 0x110A is apple dongle product id
+    private static final String APPLE_DONGLE_PRODUCT_ID = "4362";
+
 
     private static final String TAG = "USB DAC Volume Adjustment" ;
     private static final String ACTION_USB_PERMISSION =
             "com.android.example.USB_PERMISSION";
+    private static final int RECORD_AUDIO_PERMISSION_CODE = 1;
 
     private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
 
@@ -77,8 +80,22 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    private boolean isAppleDongle(UsbDevice device){
+        return device.getVendorId() == Integer.parseInt(APPLE_VENDOR_ID) && device.getProductId() == Integer.parseInt(APPLE_DONGLE_PRODUCT_ID);
+    }
+
     protected void connectDevice(UsbDevice device)
     {
+        Log.d("UsbDevice", "device: " + device.getDeviceName() + " " + device.getVendorId() + " " + device.getProductId());
+        Log.d("UsbDevice",
+                "class: " + device.getDeviceClass() + " " + device.getDeviceSubclass() + " " + device.getDeviceProtocol());
+        boolean isAppleDongle = isAppleDongle(device);
+
+        String vendorId = "0x" + Integer.toHexString(device.getVendorId()).toUpperCase();
+        String productId = "0x" + Integer.toHexString(device.getProductId()).toUpperCase();
+        String deviceVendorIdAndProductId = isAppleDongle ? "Apple Dongle Detected!" :
+               "vendorId: " + vendorId + " productId:" + productId;
+        tvDeviceName.setText(deviceVendorIdAndProductId);
         UsbInterface intf = device.getInterface(0);
         UsbEndpoint endpoint = intf.getEndpoint(0);
         UsbDeviceConnection connection = usbManager.openDevice(device);
@@ -88,17 +105,20 @@ public class MainActivity extends AppCompatActivity {
         deviceName = initializeNativeDevice(fileDescriptor);
         deviceDescriptor = fileDescriptor;
 
-        if(autoApply.isChecked() && quitAfterApply.isChecked()){
+        if(autoApply.isChecked()){
             setDeviceVolume(fileDescriptor);
-            finishAndRemoveTask();
+            if(quitAfterApply.isChecked()){
+                finishAndRemoveTask();
+            }
         }
     }
 
     protected void checkUsbDevices()
     {
-        PendingIntent permissionIntent = PendingIntent.getBroadcast(this, 0, new Intent(ACTION_USB_PERMISSION), 0);
+        PendingIntent permissionIntent = PendingIntent.getBroadcast(this, 0, new Intent(ACTION_USB_PERMISSION), PendingIntent.FLAG_IMMUTABLE);
 
         HashMap<String, UsbDevice> deviceList = usbManager.getDeviceList();
+
         for (UsbDevice device : deviceList.values()) {
             if(usbManager.hasPermission(device))
             {
@@ -116,38 +136,54 @@ public class MainActivity extends AppCompatActivity {
 
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-        tv = binding.sampleText;
+        tvDeviceName = binding.deviceName;
         volInput = binding.volume;
         autoApply = binding.autoApply;
         quitAfterApply = binding.quitAfterApply;
-        recordPermissionButton = binding.recordPermissionButton;
 
         SharedPreferences settings = getApplicationContext().getSharedPreferences("myPrefs", 0);
-        volInput.setText(settings.getString("volume", "0000"));
+        volInput.setText(settings.getString("volume", "007f"));
         autoApply.setChecked(settings.getBoolean("autoApply", false));
         quitAfterApply.setChecked(settings.getBoolean("quitAfterApply", false));
-
-        if (ContextCompat.checkSelfPermission(this,
-                Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED) {
-                recordPermissionButton.setEnabled(false);
-        }
 
         // Initialize UsbManager
         usbManager = (UsbManager) getSystemService(Context.USB_SERVICE);
 
         // Initialize the receiver for getting the device permission
         IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
-        registerReceiver(usbReceiver, filter);
+        ContextCompat.registerReceiver(this, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
 
         checkUsbDevices();
+
+        requestRecordAudioPermission();
+    }
+
+    private void requestRecordAudioPermission() {
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{android.Manifest.permission.RECORD_AUDIO},
+                    RECORD_AUDIO_PERMISSION_CODE);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == RECORD_AUDIO_PERMISSION_CODE) {
+            if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                Log.d(TAG, "RECORD_AUDIO permission granted");
+            } else {
+                Log.d(TAG, "RECORD_AUDIO permission denied");
+            }
+        }
     }
 
     public void applyButtonPressed(View view){
         String volume = volInput.getText().toString();
 
         if(deviceDescriptor < 0){
-            tv.setBackgroundColor(Color.RED);
+            tvDeviceName.setBackgroundColor(Color.RED);
             return;
         }
 
@@ -207,24 +243,5 @@ public class MainActivity extends AppCompatActivity {
 
         setDeviceVolume(fileDescriptor, hexStringToByteArray(volume));
         Toast.makeText(getApplicationContext(), "Volume set for DAC!", Toast.LENGTH_LONG).show();
-    }
-
-    // Trigger the permission popup
-
-    private final int CALLBACK_PERMISSION = 1;
-    public void recordPermissionButtonPressed(View view) {
-        ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, CALLBACK_PERMISSION);
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String permissions[], int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == CALLBACK_PERMISSION) {
-                if (grantResults.length > 0
-                        && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    recordPermissionButton.setEnabled(false);
-                return;
-            }
-        }
     }
 }
