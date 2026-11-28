@@ -1,3 +1,8 @@
 <resources>
-    <string name="app_name">usbDacVolumeAndroid</string>
+    <string name="app_name">DAC Volume</string>
+    <string name="no_device">No USB DAC connected</string>
+    <string name="mic_explanation">Android only lets an app control a USB audio device that has a microphone input (the Apple dongle does) if the app has microphone permission. This app never records anything, and it has no internet access.</string>
+    <string name="mic_grant">Allow</string>
+    <string name="auto_apply">When plugged in, set this volume and close</string>
+    <string name="how_it_works">This sets the volume inside the DAC itself, below Android\'s own volume. Then Android\'s volume steps all get quieter, including the lowest one. Sound cuts out for about a second each time it\'s set, and the DAC forgets the setting when it\'s unplugged.</string>
 </resources>

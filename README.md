@@ -1,42 +1,40 @@
-# usbDacVolumeAndroid
+# DAC Volume
 
-Simple application to set the USB DAC volume on UNROOTED Android Devices
+Sets a USB DAC's own hardware volume from an unrooted Android phone, so Android's volume
+steps, including the lowest one, can go quieter than usual (or louder, for DACs that start
+below full volume).
 
-## This is a fork of the original app
-I improved it so it detects when you connect a usb dac, automatically unlocks the volume and exits. You need to enable recording permission (is necessary on latest android versions) and enable auto exiting.
-Works flawlessly with the Apple USB to Jack adapter :)
-Go to releases for the latest alpha version.
+Rewrite of [polhdez/usbDacVolumeAndroid](https://github.com/polhdez/usbDacVolumeAndroid)
+(itself built on [ibaiGorordo/libusbAndroidTest](https://github.com/ibaiGorordo/libusbAndroidTest)):
 
-# Why
-The vast majority of high end android smartphones sold today do not contain a 3.5mm headphone jack. To remedy this, most people will use a USB-C to 3.5mm DAC. However, there are certian DACs (namely the Apple USB- C DAC) that do not default to their highest output setting. On most platforms (Windows, Linux, macOS, iOS), this isn't an issue because they either force the highest DAC volume and adjust their own mixer volume, or they control the DAC volume explicitly. Android does neither, so as a result, some DACs are quieter than they possibly can be.
+- A dB slider and presets replace typing four hex digits.
+- It reads the DAC's descriptors to find its playback volume control (UAC1 or UAC2),
+  rather than hardcoding the Apple dongle's unit ID, and asks the DAC for its range and step.
+- "When plugged in, set this volume and close" only closes the app when it was launched by
+  plugging the DAC in. Opening it yourself always shows the UI.
+- Only USB audio devices trigger it, instead of every USB device.
 
-## Tested Devices
- - OnePlus 12R/Android 14 (Working)
- - OnePlus 7T/Android10/12 (Working)
- - Pixel 3/Android 11 (Working)
- - Galaxy A34/Android 14 (Working)
- - Huawei P20/Android 10 (NOT WORKING... Unknown reason...)
- - Maybe more? Let me know.
+## Why it needs microphone permission
 
-# Usage
-Launch the application, and connect your DAC. 
-You should recieve a prompt asking to give USB Permission to the application. Press OK.
-<img src="https://github.com/guyman624/usbDacVolumeAndroid/assets/82007920/48d92739-bc2a-406b-853c-a14bf6f1228a" width="512">
+Since Android 10, an app can only open a USB audio device that has an audio input (the
+Apple USB-C dongle has a mic input) if it holds `RECORD_AUDIO`. Without that rule, raw USB
+access would be a way around the mic permission. The app never records, and it has no
+`INTERNET` permission.
 
-Once you have accepted, you should see this:<br>
-<img src="https://github.com/guyman624/usbDacVolumeAndroid/assets/82007920/b9e5bdfe-7f91-4eb1-b846-b6d6fb4a7216" width="512">
+## How it works
 
+`app/src/main/cpp/uac.h` finds the Feature Unit fed by the USB streaming input terminal.
+`dac_volume.cpp` detaches the kernel audio driver from the Audio Control interface, sends
+the class `GET`/`SET_CUR` volume requests with libusb, then resets the device so Android's
+audio stack takes it back. The DAC keeps its volume across the reset, so sound drops out
+for about a second each time. The setting is lost when the DAC is unplugged.
 
-- The top text input is the HEXADECIMAL value to send to the dongle. Leave this as 0000 for 100% volume.
+## Building
 
-- Auto Apply on Start means that the new value will be sent to the dongle immidiately upon detection.
+```sh
+git submodule update --init          # libusb
+JAVA_HOME=/path/to/jdk17 ./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
 
-- Apply will set the volume on the device.
-
-- The bottom is the name of the detected USB Device.
-
-You will temporarily lose sound during the setting of volume, however you should be able to restart playback after it has beens set. Please be aware that this setting is only saved until you unplug the headphones.
-
-
-# Special thanks to:
-[ibaiGorordo](https://github.com/ibaiGorordo/libusbAndroidTest) for most of the code :>
+The release build is signed with the local debug key.
