@@ -23,11 +23,21 @@ access would be a way around the mic permission. The app never records, and it h
 
 ## How it works
 
-`app/src/main/cpp/uac.h` finds the Feature Unit fed by the USB streaming input terminal.
-`dac_volume.cpp` detaches the kernel audio driver from the Audio Control interface, sends
-the class `GET`/`SET_CUR` volume requests with libusb, then resets the device so Android's
-audio stack takes it back. The DAC keeps its volume across the reset, so sound drops out
-for about a second each time. The setting is lost when the DAC is unplugged.
+`app/src/main/cpp/uac.h` finds the playback Feature Unit: from the class-specific descriptors
+for UAC1/UAC2/UAC3, or at the fixed ID 2 for UAC3 BADD devices, which have no such
+descriptors. The Apple USB-C adapter's UAC3 configuration, which Pixels select, is one of those.
+
+`dac_volume.cpp` first tries the volume requests addressed to the device rather than the
+interface. usbfs doesn't block those, so nothing gets interrupted, but many DACs reject them;
+the Apple adapter does. Otherwise it detaches the kernel audio driver from all the audio
+interfaces, sends the requests, and re-attaches the driver to the control interface. That
+rebuilds the ALSA card the way a fresh plug-in does, and sound drops out for about a second.
+
+The original app reset the device instead. On a Pixel 9a (Android 17) that brought the card
+back without its PCM device, so playback stayed dead until the DAC was replugged. The
+DAC forgets its volume when unplugged.
+
+Tested: Pixel 9a + Apple USB-C to 3.5mm adapter (05ac:110a), range -60..0 dB in 0.5 dB steps.
 
 ## Building
 
